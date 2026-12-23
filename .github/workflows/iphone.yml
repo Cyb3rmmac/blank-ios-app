@@ -5,8 +5,12 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-latest
-    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 40
     env:
       REL: https://github.com/godotengine/godot/releases/download/4.7.2-stable
     steps:
@@ -51,7 +55,7 @@ jobs:
           ls -la "$APP" BlankApp.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: BlankApp-iPhone
+          name: BlankApp-iPhone-${{ matrix.mac }}
           path: BlankApp.ipa
           retention-days: 7
           compression-level: 0

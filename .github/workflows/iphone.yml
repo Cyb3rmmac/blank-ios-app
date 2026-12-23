@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-latest, macos-15-intel]
+        mac: [macos-15-intel, macos-26-intel]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     env:
@@ -43,6 +43,12 @@ jobs:
           "$G" --headless --path . --export-release "iPhone" "$PWD/out/BlankApp.ipa" > export.log 2>&1 || true
           grep -E 'ERROR|WARNING|error:' export.log || true
           test -d out/BlankApp.xcodeproj && test -s out/BlankApp.pck
+      - name: Use the newest Xcode (Godot 4.7.2 needs the iOS 26 files)
+        run: |
+          ls -d /Applications/Xcode*.app
+          X=$(ls -d /Applications/Xcode_26*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version
       - name: Build the app without a signature
         run: |
           xcodebuild -project out/BlankApp.xcodeproj -scheme BlankApp -configuration Release -sdk iphoneos \

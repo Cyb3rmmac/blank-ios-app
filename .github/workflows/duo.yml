@@ -1,0 +1,79 @@
+# Runs the empty app on a simulated iPhone Duo and takes pictures. Started by hand.
+name: Duo check
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [xcode-27]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 40
+    env:
+      REL: https://github.com/godotengine/godot/releases/download/4.7.2-stable
+    steps:
+      - uses: actions/checkout@v4
+      - name: Keep the Godot files between builds
+        id: godot
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-4.7.2-ios
+      - name: Get Godot and check its fingerprints
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot && cd ~/godot
+          curl -sSLO --fail --retry 3 "$REL/SHA512-SUMS.txt"
+          curl -sSLO --fail --retry 3 "$REL/Godot_v4.7.2-stable_macos.universal.zip"
+          curl -sSLO --fail --retry 3 "$REL/Godot_v4.7.2-stable_export_templates.tpz"
+          grep -E ' (Godot_v4.7.2-stable_macos.universal.zip|Godot_v4.7.2-stable_export_templates.tpz)$' SHA512-SUMS.txt > want.txt
+          test "$(wc -l < want.txt)" -eq 2
+          shasum -a 512 -c want.txt
+          unzip -q Godot_v4.7.2-stable_macos.universal.zip
+          unzip -q -j Godot_v4.7.2-stable_export_templates.tpz templates/ios.zip templates/version.txt -d templates
+          rm Godot_v4.7.2-stable_macos.universal.zip Godot_v4.7.2-stable_export_templates.tpz
+      - name: Make the Xcode project
+        run: |
+          T="$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
+          mkdir -p "$T" out && cp ~/godot/templates/* "$T/"
+          G=~/godot/Godot.app/Contents/MacOS/Godot
+          "$G" --headless --path . --import > import.log 2>&1 || tail -40 import.log
+          "$G" --headless --path . --export-release "iPhone" "$PWD/out/BlankApp.ipa" > export.log 2>&1 || true
+          grep -E 'ERROR|WARNING|error:' export.log || true
+          test -d out/BlankApp.xcodeproj && test -s out/BlankApp.pck
+      - name: Use Xcode 27.1 (the first one whose apps fill both iPhone Duo screens)
+        run: |
+          ls -d /Applications/Xcode*.app
+          X=/Applications/Xcode_27.1.app
+          sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project out/BlankApp.xcodeproj -scheme BlankApp -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath out/dd ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > xcode.log 2>&1 \
+            || { grep -E 'error:|ld:|Undefined' xcode.log | head -30; tail -30 xcode.log; exit 1; }
+      - name: Run it on an iPhone Duo
+        run: |
+          mkdir -p shots
+          APP=$(find out/dd/Build/Products/Release-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
+          ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          xcrun simctl list devices available | grep -i duo
+          U=$(xcrun simctl list devices available | grep -i 'iPhone Duo' | grep -oE '[0-9A-F-]{36}' | head -1)
+          xcrun simctl boot "$U" && xcrun simctl bootstatus "$U"
+          xcrun simctl install "$U" "$APP"
+          (xcrun simctl launch --console-pty "$U" "$ID" > shots/app.log 2>&1 &) ; sleep 30
+          xcrun simctl help > shots/help.txt 2>&1; xcrun simctl help ui >> shots/help.txt 2>&1; xcrun simctl help io >> shots/help.txt 2>&1
+          xcrun simctl io "$U" enumerate > shots/screens.txt 2>&1 || true
+          xcrun simctl io "$U" screenshot shots/first.png || true
+          for d in internal external; do xcrun simctl io "$U" screenshot --display=$d shots/$d.png || true; done
+          xcrun simctl spawn "$U" launchctl list | grep -i "$ID" || echo "NOT RUNNING"
+          tail -30 shots/app.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: duo-pictures
+          path: shots
+          retention-days: 7

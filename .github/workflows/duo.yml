@@ -75,8 +75,11 @@ jobs:
           (xcrun simctl launch --console-pty "$U" "$ID" > shots/app.log 2>&1 &) ; sleep 30
           xcrun simctl help > shots/help.txt 2>&1; xcrun simctl help ui >> shots/help.txt 2>&1; xcrun simctl help io >> shots/help.txt 2>&1
           xcrun simctl io "$U" enumerate > shots/screens.txt 2>&1 || true
-          xcrun simctl io "$U" screenshot shots/first.png || true
-          for d in internal external; do xcrun simctl io "$U" screenshot --display=$d shots/$d.png || true; done
+          for d in 1 3; do xcrun simctl io "$U" screenshot --display=$d shots/screen_$d.png || true; done
+          xcrun simctl io "$U" screenConfig --display=3 --help > shots/screenconfig.txt 2>&1 || true
+          sleep 20
+          for d in 1 3; do xcrun simctl io "$U" screenshot --display=$d shots/screen_${d}_later.png || true; done
+          xcrun simctl spawn "$U" log show --last 2m --predicate 'process == "BlankApp"' 2>/dev/null | grep -iE 'PATTERN|error|scene|resiz' | tail -40 > shots/device.log || true
           xcrun simctl spawn "$U" launchctl list | grep -i "$ID" || echo "NOT RUNNING"
           tail -30 shots/app.log
       - uses: actions/upload-artifact@v4

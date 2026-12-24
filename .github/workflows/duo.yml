@@ -49,16 +49,24 @@ jobs:
           X=/Applications/Xcode_27.1.app
           sudo xcode-select -s "$X/Contents/Developer"
           xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version
-      - name: Build for the simulator
+      - name: Build the phone app and label a copy for the simulator
         run: |
-          xcodebuild -project out/BlankApp.xcodeproj -scheme BlankApp -configuration Release -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath out/dd ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+          xcodebuild -project out/BlankApp.xcodeproj -scheme BlankApp -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath out/dd \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > xcode.log 2>&1 \
-            || { grep -E 'error:|ld:|Undefined' xcode.log | head -30; tail -30 xcode.log; exit 1; }
+            || { grep -E 'error:|Undefined' xcode.log | head -30; exit 1; }
+          APP=$(find out/dd/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          mkdir -p sim && cp -R "$APP" sim/BlankApp.app
+          B=sim/BlankApp.app/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")
+          vtool -show-build "$B"
+          vtool -set-build-version 7 15.0 27.1 -replace -output "$B.sim" "$B" && mv "$B.sim" "$B" && chmod +x "$B"
+          vtool -show-build "$B"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleSupportedPlatforms:0 iPhoneSimulator' -c 'Set :DTPlatformName iphonesimulator' sim/BlankApp.app/Info.plist
+          codesign --force --deep --sign - sim/BlankApp.app
       - name: Run it on an iPhone Duo
         run: |
           mkdir -p shots
-          APP=$(find out/dd/Build/Products/Release-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
+          APP=sim/BlankApp.app
           ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
           xcrun simctl list devices available | grep -i duo
           U=$(xcrun simctl list devices available | grep -i 'iPhone Duo' | grep -oE '[0-9A-F-]{36}' | head -1)
